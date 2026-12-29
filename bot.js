@@ -48,25 +48,33 @@ async function main() {
   results.forEach((r, i) => r.status === 'rejected' && console.log(names[i], r.reason.message));
   fs.writeFileSync('trends.json', JSON.stringify(data));
 
-  const first = !fs.existsSync('seen.json');
-  const seen = new Set(first ? [] : JSON.parse(fs.readFileSync('seen.json', 'utf8')));
-  const fresh = [];
-  for (const [k, s] of Object.entries(data)) for (const t of s.items) {
-    const id = k + ':' + t.title;
-    if (!seen.has(id)) { seen.add(id); fresh.push(t); }
-  }
-  if (fresh.length) {
+  const seen = new Set(fs.existsSync('seen.json') ? JSON.parse(fs.readFileSync('seen.json', 'utf8')) : []);
+  // الإشعار لترندات العراق العربية فقط والباقي يبقى بالواجهة
+  const iraq = data.google.items.filter(t => /[\u0621-\u064A]/.test(t.title));
+  const fresh = iraq.filter(t => !seen.has('google:' + t.title));
+  const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+  const list = (manual ? iraq : fresh).slice(0, 5);
+
+  if (list.length) {
+    const [owner, repo] = (process.env.GITHUB_REPOSITORY || '/').split('/');
+    const num = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
     const r = await fetch('https://ntfy.sh', {
       method: 'POST',
       body: JSON.stringify({
         topic,
-        title: first ? 'البوت اشتغل' : `ترندات جديدة (${fresh.length})`,
-        message: fresh.slice(0, 6).map(t => '• ' + t.title).join('\n'),
-        click: fresh[0].url
+        title: 'ترند العراق هسه',
+        tags: ['fire'],
+        message: list.map((t, i) => `\u200F${num[i]}  ${t.title}` + (t.info ? `\n\u200F🔎 ${t.info} بحث` : '')).join('\n\n'),
+        click: list[0].url,
+        actions: [
+          { action: 'view', label: 'ابحث عن الأول', url: list[0].url },
+          { action: 'view', label: 'كل الترندات', url: `https://${owner}.github.io/${repo}/` }
+        ]
       })
     });
     if (!r.ok) throw new Error('ntfy HTTP ' + r.status);
   }
+  iraq.forEach(t => seen.add('google:' + t.title));
   fs.writeFileSync('seen.json', JSON.stringify([...seen].slice(-3000)));
 }
 
